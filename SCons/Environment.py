@@ -3134,6 +3134,9 @@ class OverrideEnvironment(Base):
     def __setattr__(self, name: str, value: Any | None) -> None:
         setattr(self.__dict__['__subject'], name, value)
 
+    def __copy__(self):
+        raise copy.Error(f"un(shallow)copyable object of type {type(self)}")
+
     # Methods that make this class act like a dictionary.
 
     def __getitem__(self, key: str) -> Any | None:

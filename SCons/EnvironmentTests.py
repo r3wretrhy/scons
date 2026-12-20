@@ -4222,11 +4222,15 @@ class OverrideEnvironmentTestCase(unittest.TestCase,TestEnvironmentFixture):
     # FindFile()
     # Scanner()
 
-    # It's unlikely Clone() will ever be called this way, so let the
-    # other methods test that handling overridden values works.
-    #def test_Clone(self):
-    #    """Test the OverrideEnvironment Clone() method"""
-    #    pass
+    def test_Clone(self) -> None:
+        """Test that OverrideEnvironment cannot be shallow-copied or cloned."""
+        env, env2, env3 = self.envs
+        with self.assertRaises(copy.Error):
+            copy.copy(env2)
+        with self.assertRaises(copy.Error):
+            env2.Clone()
+        with self.assertRaises(copy.Error):
+            env3.Clone()
 
     def test_FindIxes(self) -> None:
         """Test the OverrideEnvironment FindIxes() method"""
