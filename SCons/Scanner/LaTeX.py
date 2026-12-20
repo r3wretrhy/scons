@@ -171,7 +171,8 @@ class LaTeX(ScannerBase):
                      'usefonttheme': 'TEXINPUTS',
                      'useinnertheme': 'TEXINPUTS',
                      'useoutertheme': 'TEXINPUTS',
-                     'lstinputlisting': 'TEXINPUTS'}
+                     'lstinputlisting': 'TEXINPUTS',
+                     'loadglsentries': 'TEXINPUTS'}
     env_variables = SCons.Util.unique(list(keyword_paths.values()))
     two_arg_commands = ['import', 'subimport',
                         'includefrom', 'subincludefrom',
@@ -183,6 +184,7 @@ class LaTeX(ScannerBase):
                 include
               | includegraphics(?:\s*\[[^\]]+\])?
               | lstinputlisting(?:\[[^\]]+\])?
+              | loadglsentries(?:\s*\[[^\]]+\])?
               | input
               | import
               | subimport
@@ -270,7 +272,8 @@ class LaTeX(ScannerBase):
                 return [filename + '.tex']
         if include_type in ('include', 'import', 'subimport',
                             'includefrom', 'subincludefrom',
-                            'inputfrom', 'subinputfrom'):
+                            'inputfrom', 'subinputfrom',
+                            'loadglsentries'):
             base, ext = os.path.splitext( filename )
             if ext == "":
                 return [filename + '.tex']

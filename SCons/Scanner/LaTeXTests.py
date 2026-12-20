@@ -110,6 +110,16 @@ test.write('scons.sty',r"""
 """)
 test.write('other.sty', "\n")
 
+test.write('test8.latex', r"""
+\loadglsentries{defns}
+\loadglsentries[symbol]{symbols}
+\loadglsentries[\acronymtype]{subdir/acronyms.tex}
+%\loadglsentries{incNO}
+""")
+test.write('defns.tex', "\n")
+test.write('symbols.tex', "\n")
+test.write(['subdir', 'acronyms.tex'], "\n")
+
 # define some helpers:
 #   copied from CTest.py
 class DummyEnvironment(collections.UserDict):
@@ -233,6 +243,15 @@ class LaTeXScannerTestCase7(unittest.TestCase):
          path = s.path(env)
          deps = s(env.File('test7.latex'), env, path)
          files = ["other.sty", "scons.sty"]
+         deps_match(self, deps, files)
+
+class LaTeXScannerTestCase8(unittest.TestCase):
+     def runTest(self) -> None:
+         env = DummyEnvironment(TEXINPUTS=[test.workpath("subdir")],LATEXSUFFIXES = [".tex", ".ltx", ".latex"])
+         s = SCons.Scanner.LaTeX.LaTeXScanner()
+         path = s.path(env)
+         deps = s(env.File('test8.latex'), env, path)
+         files = ['defns.tex', 'subdir/acronyms.tex', 'symbols.tex']
          deps_match(self, deps, files)
 
 if __name__ == "__main__":
