@@ -38,12 +38,14 @@ import os.path
 import sys
 
 import SCons.Action
+import SCons.Node
+import SCons.Subst
 import SCons.Tool
 import SCons.Warnings
 from SCons.Platform.mingw import MINGW_DEFAULT_PATHS
 from SCons.Platform.cygwin import CYGWIN_DEFAULT_PATHS
 from SCons.Platform.win32 import CHOCO_DEFAULT_PATH
-from SCons.Util import CLVar, to_String
+from SCons.Util import CLVar, is_String, to_String
 
 DEFAULT_PATHS = CHOCO_DEFAULT_PATH + MINGW_DEFAULT_PATHS + CYGWIN_DEFAULT_PATHS
 
@@ -53,6 +55,92 @@ if sys.platform == 'win32':
     BINS = ['flex', 'lex', 'win_flex']
 else:
     BINS = ["flex", "lex"]
+
+
+def _proxy_nodes(nodes):
+    """Wrap nodes the way ``$SOURCE`` / ``$TARGET`` substitution does."""
+    proxied = []
+    for node in nodes:
+        get_proxy = getattr(node, "get_subst_proxy", None)
+        if get_proxy is None:
+            proxied.append(node)
+        else:
+            proxied.append(get_proxy())
+    return proxied
+
+
+def _lex_generated_node(env, varname: str, target, source):
+    """Return the File named by one lex output variable for this source.
+
+    The result is not written back into *env*. ``LEX_HEADER_FILE`` and
+    ``LEX_TABLES_FILE`` may be a ``$SOURCE`` substitution or a callable,
+    and each lex source has to expand them again. Storing the first
+    expansion made every later source reuse that path.
+    """
+    if not env.get(varname):
+        return None
+
+    raw = env[varname]
+    if SCons.Subst._callable_matches_subst_args(raw):
+        produced = raw(
+            target=_proxy_nodes(target),
+            source=_proxy_nodes(source),
+            env=env,
+            for_signature=False,
+        )
+        if not produced:
+            return None
+        if isinstance(produced, SCons.Node.Node):
+            return produced
+        if not is_String(produced):
+            produced = str(produced)
+        produced = env.subst(produced, target=target, source=source)
+        if not produced:
+            return None
+        return env.File(produced)
+
+    expanded = env.subst(f"${varname}", target=target, source=source)
+    if not expanded:
+        return None
+    return env.File(expanded)
+
+
+def _lex_primary(env, target):
+    """Return the primary target, turning a rewritten string into a node."""
+    primary = target[0]
+    if is_String(primary):
+        primary = env.File(primary)
+        target[0] = primary
+    return primary
+
+
+def _lex_option(target, source, env, for_signature, attr: str, prefix: str):
+    """Flag for an extra lex output the emitter stored on the primary target.
+
+    ``str(node)`` keeps the directory, matching the old
+    ``str(LEX_HEADER_FILE)`` text. ``File.for_signature()`` is only the
+    basename, so it is not used here.
+    """
+    del source, env, for_signature
+    try:
+        node = getattr(target[0].attributes, attr)
+    except (AttributeError, IndexError, TypeError):
+        return None
+    if not node:
+        return None
+    return prefix + str(node)
+
+
+def _lex_header_option(target, source, env, for_signature):
+    return _lex_option(
+        target, source, env, for_signature, "lex_header_file", "--header-file="
+    )
+
+
+def _lex_tables_option(target, source, env, for_signature):
+    return _lex_option(
+        target, source, env, for_signature, "lex_tables_file", "--tables-file="
+    )
 
 
 def lexEmitter(target, source, env) -> tuple:
@@ -82,17 +170,19 @@ def lexEmitter(target, source, env) -> tuple:
                 file_name = option[l:].strip()
                 target.append(file_name)
 
-    lexheaderfile = env.subst("$LEX_HEADER_FILE", target=target, source=source)
-    if lexheaderfile:
-        target.append(lexheaderfile)
-        # rewrite user-supplied file string with a node, we need later
-        env.Replace(LEX_HEADER_FILE=env.File(lexheaderfile))
-
-    lextablesfile = env.subst("$LEX_TABLES_FILE", target=target, source=source)
-    if lextablesfile:
-        target.append(lextablesfile)
-        # rewrite user-supplied file string with a node, we need later
-        env.Replace(LEX_TABLES_FILE=env.File(lextablesfile))
+    # Record the expanded path on the primary target. Do not Replace()
+    # the construction variable: that stuck the first source's file onto
+    # the shared environment, so the next lex source reused it.
+    header = _lex_generated_node(env, "LEX_HEADER_FILE", target, source)
+    tables = _lex_generated_node(env, "LEX_TABLES_FILE", target, source)
+    if header is not None or tables is not None:
+        primary = _lex_primary(env, target)
+        if header is not None:
+            target.append(header)
+            primary.attributes.lex_header_file = header
+        if tables is not None:
+            target.append(tables)
+            primary.attributes.lex_tables_file = tables
 
     return target, source
 
@@ -160,8 +250,8 @@ def generate(env) -> None:
     else:
         env["LEXCOM"] = "$LEX $LEXFLAGS $_LEX_HEADER $_LEX_TABLES -t $SOURCES > $TARGET"
 
-    env['_LEX_HEADER'] = '${LEX_HEADER_FILE and "--header-file=" + str(LEX_HEADER_FILE)}'
-    env['_LEX_TABLES'] = '${LEX_TABLES_FILE and "--tables-file=" + str(LEX_TABLES_FILE)}'
+    env['_LEX_HEADER'] = _lex_header_option
+    env['_LEX_TABLES'] = _lex_tables_option
 
 
 def exists(env) -> str | None:

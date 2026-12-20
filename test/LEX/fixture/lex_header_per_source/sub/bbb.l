@@ -1,0 +1,2 @@
+bbb.l
+LEXFLAGS

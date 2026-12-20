@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: MIT
+#
+# Copyright The SCons Foundation
+
+DefaultEnvironment(tools=[])
+
+python = ARGUMENTS['PYTHON']
+lex = python + ' mylex.py'
+
+
+def header_for(env, target, source, for_signature):
+    # One header per input. filebase is the subst-proxy attribute.
+    return env.File(str(source[0].filebase) + '.hh')
+
+
+env = Environment(
+    LEX=lex,
+    LEXFLAGS='-x',
+    tools=['default', 'lex'],
+    LEX_HEADER_FILE=header_for,
+)
+env.CFile(source='ccc.l')
+env.CFile(source='ddd.l')
+if not callable(env['LEX_HEADER_FILE']):
+    print('LEX_HEADER_FILE was replaced:', env['LEX_HEADER_FILE'])
+    Exit(1)
+
+SConscript('sub/SConscript', exports='lex')
