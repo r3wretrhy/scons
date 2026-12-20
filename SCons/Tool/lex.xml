@@ -101,6 +101,11 @@ by &SCons; in all situations. Consider using
 <summary>
 <para>
 If supplied, generate a C header file with the name taken from this variable.
+The value is expanded separately for each lex source, so it may be a
+constant name, a substitution such as <literal>${SOURCE.filebase}.h</literal>,
+or a Python function. A function is called with
+<literal>target, source, env, for_signature</literal> and may return
+a path or a File node.
 Will be emitted as a <option>--header-file=</option>
 command-line option. Use this in preference to including
 <option>--header-file=</option> in &cv-link-LEXFLAGS; directly.
@@ -113,6 +118,8 @@ command-line option. Use this in preference to including
 <para>
 If supplied, write the lex tables to a file with the name
 taken from this variable.
+Expanded separately for each lex source, the same way as
+&cv-link-LEX_HEADER_FILE;.
 Will be emitted as a <option>--tables-file=</option>
 command-line option. Use this in preference to including
 <option>--tables-file=</option> in &cv-link-LEXFLAGS; directly.

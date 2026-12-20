@@ -231,6 +231,11 @@ RELEASE  VERSION/DATE TO BE FILLED IN LATER
     - IsInVirtualenv() / _is_path_in() no longer crash when path and
       virtualenv live on different Windows drives ("path is on mount...").
       Fixes #3614.
+    - LEX_HEADER_FILE and LEX_TABLES_FILE are expanded for each lex source.
+      The emitter used to store the first expansion back on the construction
+      environment, so a second source reused the first header or tables file.
+      A ``$SOURCE`` substitution or a Python function now names a different
+      output for each input (issue #4206).
 
   From 20000419:
     - PathList memoization now includes the ``split`` flag in the cache key,

@@ -169,6 +169,10 @@ FIXES
   A string such as CCFLAGS='/this /is /a /test' previously became one quoted
   command-line argument instead of four (issue #4262).
 
+- LEX_HEADER_FILE and LEX_TABLES_FILE are expanded for each lex source.
+  A substitution or function is no longer replaced by the first file's path,
+  so a second lex input keeps its own header and tables file (issue #4206).
+
 IMPROVEMENTS
 ------------
 

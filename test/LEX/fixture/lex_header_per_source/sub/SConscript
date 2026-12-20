@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: MIT
+#
+# Copyright The SCons Foundation
+
+Import('lex')
+
+env = Environment(
+    LEX=lex,
+    LEXFLAGS='-x',
+    tools=['default', 'lex'],
+    LEX_HEADER_FILE='${SOURCE.filebase}.h',
+    LEX_TABLES_FILE='${SOURCE.filebase}.tbl',
+)
+env.CFile(source='aaa.l')
+env.CFile(source='bbb.l')
+header = env['LEX_HEADER_FILE']
+tables = env['LEX_TABLES_FILE']
+if header != '${SOURCE.filebase}.h' or tables != '${SOURCE.filebase}.tbl':
+    print('lex output vars were replaced:', header, tables)
+    Exit(1)
+
+
+def header_node(env, target, source, for_signature):
+    # Return a File from this SConscript directory. The emitter must
+    # keep that node; turning str(node) back into a File would nest
+    # the directory a second time.
+    return env.File(str(source[0].filebase) + '.hpp')
+
+
+envf = Environment(
+    LEX=lex,
+    LEXFLAGS='-x',
+    tools=['default', 'lex'],
+    LEX_HEADER_FILE=header_node,
+)
+envf.CFile(source='eee.l')
+envf.CFile(source='fff.l')
+if not callable(envf['LEX_HEADER_FILE']):
+    print('LEX_HEADER_FILE was replaced:', envf['LEX_HEADER_FILE'])
+    Exit(1)
