@@ -36,6 +36,7 @@ the compilation database, otherwise, the file defaults to
 import fnmatch
 import itertools
 import json
+import threading
 
 from SCons.Action import Action
 from SCons.Builder import Builder, ListEmitter
@@ -53,6 +54,7 @@ DEFAULT_DB_NAME = "compile_commands.json"
 # access to write all of the files. But it seems clunky. How can the emitter and the scanner
 # communicate more gracefully?
 __COMPILATION_DB_ENTRIES = []
+__COMPILATION_DB_LOCK = threading.Lock()
 
 
 class CompDBTEMPFILE(TempFileMunge):
@@ -67,34 +69,35 @@ def write_compilation_db(target, source, env) -> None:
     use_path_filter = env.subst("$COMPILATIONDB_PATH_FILTER")
 
     entries = []
-    for db_target, db_source, db_env, db_action in __COMPILATION_DB_ENTRIES:
-        # Parse command before filtering.
-        command = db_action.strfunction(db_target, db_source, db_env, None, overrides)
+    with __COMPILATION_DB_LOCK:
+        for db_target, db_source, db_env, db_action in __COMPILATION_DB_ENTRIES:
+            # Parse command before filtering.
+            command = db_action.strfunction(db_target, db_source, db_env, None, overrides)
 
-        if not db_source.is_derived():
-            # srcnode() maps a variant-dir source back to its original, but
-            # does not follow repositories. rfile() finds the file whose
-            # contents are actually compiled in both cases.
-            db_source = db_source.srcnode().rfile()
+            if not db_source.is_derived():
+                # srcnode() maps a variant-dir source back to its original, but
+                # does not follow repositories. rfile() finds the file whose
+                # contents are actually compiled in both cases.
+                db_source = db_source.srcnode().rfile()
 
-        if use_abspath:
-            file = db_source.get_abspath()
-            output = db_target.get_abspath()
-        else:
-            file = db_source.get_path()
-            output = db_target.get_path()
+            if use_abspath:
+                file = db_source.get_abspath()
+                output = db_target.get_abspath()
+            else:
+                file = db_source.get_path()
+                output = db_target.get_path()
 
-        if use_path_filter and not fnmatch.fnmatch(output, use_path_filter):
-            continue
+            if use_path_filter and not fnmatch.fnmatch(output, use_path_filter):
+                continue
 
-        entries.append(
-            {
-                "command": command,
-                "directory": directory,
-                "file": file,
-                "output": output,
-            }
-        )
+            entries.append(
+                {
+                    "command": command,
+                    "directory": directory,
+                    "file": file,
+                    "output": output,
+                }
+            )
 
     with open(target[0].get_path(), "w", encoding="utf-8", newline="\n") as output_file:
         json.dump(entries, output_file, sort_keys=True, indent=4)

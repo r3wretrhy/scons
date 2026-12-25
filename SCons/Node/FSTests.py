@@ -2898,6 +2898,39 @@ class EntryTestCase(_tempdirTestCase):
         self.fs.Entry('#topdir/a/b/c')
 
 
+    def test_concurrent_rfile_morph(self) -> None:
+        """Concurrent rfile()/exists() on an Entry must not hit RecursionError."""
+        import threading
+
+        old_interval = sys.getswitchinterval()
+        sys.setswitchinterval(1e-6)
+        try:
+            fs = SCons.Node.FS.FS()
+            for i in range(200):
+                entry = fs.Entry(f'concurrent_morph_{i}.c')
+                errors: list[BaseException] = []
+                barrier = threading.Barrier(2)
+
+                def worker(node=entry) -> None:
+                    barrier.wait()
+                    try:
+                        node.rfile()
+                    except BaseException as exc:  # pragma: no cover
+                        errors.append(exc)
+
+                t1 = threading.Thread(target=worker)
+                t2 = threading.Thread(target=worker)
+                t1.start()
+                t2.start()
+                t1.join()
+                t2.join()
+                assert not errors, f"Unexpected concurrent morph error: {errors[0]!r}"
+                assert entry.__class__ is SCons.Node.FS.File
+                assert entry._func_exists == 4
+        finally:
+            sys.setswitchinterval(old_interval)
+
+
 class FileTestCase(_tempdirTestCase):
 
     def test_subclass(self) -> None:

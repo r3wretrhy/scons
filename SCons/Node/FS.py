@@ -40,6 +40,7 @@ import re
 import shutil
 import stat
 import sys
+import threading
 import time
 from collections.abc import Callable
 from itertools import chain
@@ -1050,6 +1051,23 @@ class Entry(Base):
     def diskcheck_match(self) -> None:
         pass
 
+    _morph_lock = threading.RLock()
+
+    def _morph_to(self, klass: type, clear: bool = False) -> None:
+        """Atomically morph an Entry into File or Dir.
+
+        Initialize the target class state (including _func_exists) before
+        switching __class__, so concurrent readers never observe a morphed
+        File/Dir whose _func_exists still dispatches to exists_entry.
+        """
+        with Entry._morph_lock:
+            if self.__class__ is not Entry:
+                return
+            klass._morph(self)
+            self.__class__ = klass  # type: ignore[assignment]
+            if clear:
+                self.clear()
+
     def disambiguate(self, must_exist: bool = False) -> FileNode | DirNode:
         """Disamgbiguate (and morph) the node and return it.
 
@@ -1060,46 +1078,41 @@ class Entry(Base):
         Raises:
             :exc:`UserError`: nothing on disk and *must_exist* is true.
         """
-        if self.isfile():
-            self.__class__ = File  # type: ignore[assignment]
-            self._morph()
-            self.clear()
-        elif self.isdir():
-            self.__class__ = Dir  # type: ignore[assignment]
-            self._morph()
-        else:
-            # There was nothing on-disk at this location, so look in
-            # the src directory.
-            #
-            # We can't just use self.srcnode() straight away because
-            # that would create an actual Node for this file in the src
-            # directory, and there might not be one.  Instead, use the
-            # dir_on_disk() method to see if there's something on-disk
-            # with that name, in which case we can go ahead and call
-            # self.srcnode() to create the right type of entry.
-            srcdir = self.dir.srcnode()
-            if (
-                srcdir != self.dir
-                and srcdir.entry_exists_on_disk(self.name)
-                and self.srcnode().isdir()
-            ):
-                self.__class__ = Dir  # type: ignore[assignment]
-                self._morph()
-            elif must_exist:
-                msg = "No such file or directory: '%s'" % self.get_abspath()
-                raise SCons.Errors.UserError(msg)
+        with Entry._morph_lock:
+            if self.__class__ is not Entry:
+                return self  # type: ignore[return-value]
+            if self.isfile():
+                self._morph_to(File, clear=True)
+            elif self.isdir():
+                self._morph_to(Dir)
             else:
-                self.__class__ = File  # type: ignore[assignment]
-                self._morph()
-                self.clear()
+                # There was nothing on-disk at this location, so look in
+                # the src directory.
+                #
+                # We can't just use self.srcnode() straight away because
+                # that would create an actual Node for this file in the src
+                # directory, and there might not be one.  Instead, use the
+                # dir_on_disk() method to see if there's something on-disk
+                # with that name, in which case we can go ahead and call
+                # self.srcnode() to create the right type of entry.
+                srcdir = self.dir.srcnode()
+                if (
+                    srcdir != self.dir
+                    and srcdir.entry_exists_on_disk(self.name)
+                    and self.srcnode().isdir()
+                ):
+                    self._morph_to(Dir)
+                elif must_exist:
+                    msg = "No such file or directory: '%s'" % self.get_abspath()
+                    raise SCons.Errors.UserError(msg)
+                else:
+                    self._morph_to(File, clear=True)
         return self  # type: ignore[return-value]
 
     def rfile(self) -> FileNode:
         """We're a generic Entry, but the caller is actually looking for
         a File at this point, so morph into one."""
-        self.__class__ = File  # type: ignore[assignment]
-        self._morph()
-        self.clear()
+        self._morph_to(File, clear=True)
         return File.rfile(self)
 
     def scanner_key(self) -> str:
@@ -1133,9 +1146,9 @@ class Entry(Base):
         """Called to make sure a Node is a Dir.  Since we're an
         Entry, we can morph into one."""
         if self.__class__ is not klass:
-            self.__class__ = klass
-            self._morph()
-            self.clear()
+            self._morph_to(klass, clear=True)
+            if self.__class__ is not klass:
+                Base.must_be_same(self, klass)
 
     # The following methods can get called before the Taskmaster has
     # had a chance to call disambiguate() directly to see if this Entry
